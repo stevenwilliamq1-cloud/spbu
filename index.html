@@ -205,7 +205,7 @@
           <div class="overflow-hidden">
             <h2 id="sidebar-business-name" class="font-extrabold text-white text-sm tracking-tight truncate">SPBU MINI MANAGEMENT</h2>
             <p class="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span> POS & Akuntansi Aktif
+              <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span> Cloud Firestore Real-Time
             </p>
           </div>
         </div>
@@ -267,14 +267,14 @@
       <!-- Sidebar Footer -->
       <div class="p-4 border-t border-navy-800 bg-navy-950/60">
         <div class="flex items-center justify-between mb-3">
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-full bg-navy-700 flex items-center justify-center text-xs font-bold text-white">AD</div>
-            <div>
-              <div id="sidebar-admin-name" class="text-xs font-bold text-white">Administrator</div>
-              <div class="text-[11px] text-slate-400">Database Lokal Permanen</div>
+          <div class="flex items-center gap-2.5 overflow-hidden">
+            <div class="w-8 h-8 rounded-full bg-navy-700 flex items-center justify-center text-xs font-bold text-white shrink-0">AD</div>
+            <div class="overflow-hidden">
+              <div id="sidebar-admin-name" class="text-xs font-bold text-white truncate">Administrator</div>
+              <div id="sidebar-uid-label" class="text-[10px] text-slate-400 font-mono truncate">Cloud Database Terpusat</div>
             </div>
           </div>
-          <button onclick="logoutAdmin()" title="Keluar" class="p-2 rounded-xl bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white transition">
+          <button onclick="logoutAdmin()" title="Keluar" class="p-2 rounded-xl bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white transition shrink-0">
             <i class="fa-solid fa-right-from-bracket"></i>
           </button>
         </div>
@@ -291,6 +291,11 @@
           <p id="page-subtitle" class="text-xs text-slate-500">Ringkasan operasional, stok bensin, dan keuangan usaha secara real-time</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+          <!-- INDIKATOR STATUS KONEKSI DATABASE (ONLINE / SINKRONISASI / OFFLINE) -->
+          <div id="db-sync-badge" class="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold flex items-center gap-1.5">
+            <i id="db-sync-icon" class="fa-solid fa-rotate fa-spin"></i>
+            <span id="db-sync-text">Sinkronisasi...</span>
+          </div>
           <div id="low-stock-badge" class="hidden px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-1.5 animate-pulse">
             <i class="fa-solid fa-triangle-exclamation"></i> <span id="low-stock-text">Stok Menipis!</span>
           </div>
@@ -1384,14 +1389,18 @@
 
           <!-- Backup & Pemulihan Database -->
           <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <h3 class="font-bold text-navy-900 text-base"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>Backup & Pemulihan Database</h3>
-            <p class="text-xs text-slate-600">Seluruh data transaksi, stok, dan keuangan tersimpan permanen di penyimpanan browser. Unduh file backup JSON secara berkala untuk keamanan ganda.</p>
+            <h3 class="font-bold text-navy-900 text-base"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>Backup & Pemulihan Database Cloud</h3>
+            <p class="text-xs text-slate-600">Seluruh data transaksi, stok, dan keuangan tersinkronisasi otomatis di <strong>Google Firebase Cloud Firestore</strong> pada satu database terpusat untuk semua perangkat. Unduh file backup JSON untuk arsip lokal.</p>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] font-mono text-slate-600 space-y-1">
+              <div><strong>App ID Terpusat:</strong> <span id="set-cloud-appid">-</span></div>
+              <div><strong>UID Sesi Aktif:</strong> <span id="set-cloud-uid">-</span></div>
+            </div>
             <div class="flex flex-wrap gap-3">
               <button type="button" onclick="downloadBackupJSON()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-2">
                 <i class="fa-solid fa-download"></i> Unduh Backup Data (.JSON)
               </button>
               <label class="px-4 py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white font-bold text-xs flex items-center gap-2 cursor-pointer">
-                <i class="fa-solid fa-upload"></i> Pulihkan dari File JSON
+                <i class="fa-solid fa-upload"></i> Pulihkan dari File JSON ke Cloud
                 <input type="file" accept=".json" onchange="restoreBackupJSON(event)" class="hidden" />
               </label>
               <button type="button" onclick="confirmResetDatabase()" class="px-4 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold text-xs flex items-center gap-2">
@@ -1405,12 +1414,71 @@
     </main>
   </div>
 
-  <script>
+  <script type="module">
     /* ============================================================================
-       14. DATABASE TRANSAKSIONAL PERMANEN & STATE MANAGEMENT
+       14. INTEGRASI GOOGLE FIREBASE CLOUD FIRESTORE (REAL-TIME & ATOMIC)
        ============================================================================ */
-    const DB_KEY = 'SPBU_MINI_MANAGEMENT_DB_V1';
-    const SESSION_KEY = 'SPBU_MINI_SESSION_V1';
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+    import {
+      getAuth,
+      signInAnonymously,
+      signInWithCustomToken,
+      onAuthStateChanged
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      collection,
+      onSnapshot,
+      runTransaction,
+      writeBatch,
+      getDocs,
+      enableIndexedDbPersistence
+    } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
+    // Konfigurasi Firebase dari Environment Variables (dengan fallback aman)
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'spbu-mini-management-prod';
+    const firebaseConfig = typeof __firebase_config !== 'undefined'
+      ? JSON.parse(__firebase_config)
+      : {
+          apiKey: "YOUR_FIREBASE_API_KEY",
+          authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+          projectId: "YOUR_PROJECT_ID",
+          storageBucket: "YOUR_PROJECT_ID.appspot.com",
+          messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+          appId: "YOUR_APP_ID"
+        };
+
+    const firebaseApp = initializeApp(firebaseConfig);
+    const auth = getAuth(firebaseApp);
+    const firestore = getFirestore(firebaseApp);
+
+    // Aktifkan cache offline Firestore agar tetap berjalan saat koneksi terputus sementara
+    enableIndexedDbPersistence(firestore).catch((err) => {
+      console.warn('Firestore persistence info:', err.code);
+    });
+
+    // Path Koleksi Terpusat (Satu Database Bersama untuk Semua Perangkat HP/Laptop/Tablet)
+    const basePublicData = ['artifacts', appId, 'public', 'data'];
+    const colRefs = {
+      settings: doc(firestore, ...basePublicData, 'spbu_config', 'main_settings'),
+      products: collection(firestore, ...basePublicData, 'spbu_products'),
+      purchases: collection(firestore, ...basePublicData, 'spbu_purchases'),
+      sales: collection(firestore, ...basePublicData, 'spbu_sales'),
+      expenses: collection(firestore, ...basePublicData, 'spbu_expenses'),
+      cashMovements: collection(firestore, ...basePublicData, 'spbu_cash_movements'),
+      stockLogs: collection(firestore, ...basePublicData, 'spbu_stock_logs')
+    };
+
+    let currentFirebaseUser = null;
+    let isAuthenticatedAdmin = false;
+    let isCloudInitialized = false;
+    let isSyncingWrite = false;
+    let activeUnsubscribers = [];
 
     function getTodayISO() {
       const now = new Date();
@@ -1450,7 +1518,7 @@
         ],
         purchases: [
           {
-            id: 'BM-' + Date.now() + '-1',
+            id: 'BM-INIT-1',
             date: today,
             productId: 'prod_a',
             supplier: 'Agen Pertamina Mitra Energi',
@@ -1462,7 +1530,7 @@
             note: 'Stok awal pembukaan SPBU Mini'
           },
           {
-            id: 'BM-' + Date.now() + '-2',
+            id: 'BM-INIT-2',
             date: today,
             productId: 'prod_b',
             supplier: 'Agen Pertamina Mitra Energi',
@@ -1478,7 +1546,7 @@
         expenses: [],
         cashMovements: [
           {
-            id: 'KAS-' + Date.now() + '-1',
+            id: 'KAS-INIT-1',
             date: today,
             type: 'saldo_awal',
             account: 'tunai',
@@ -1509,43 +1577,199 @@
       };
     }
 
-    let db = loadDatabase();
+    // In-memory state yang selalu disinkronkan secara real-time oleh listener Firestore
+    let db = createDefaultDatabase();
 
-    function loadDatabase() {
+    /* ============================================================================
+       INDIKATOR STATUS KONEKSI DATABASE (ONLINE / SINKRONISASI / OFFLINE)
+       ============================================================================ */
+    function updateSyncStatusBadge(customState = null) {
+      const badge = document.getElementById('db-sync-badge');
+      const icon = document.getElementById('db-sync-icon');
+      const text = document.getElementById('db-sync-text');
+      if (!badge || !icon || !text) return;
+
+      if (!navigator.onLine || customState === 'offline') {
+        badge.className = 'px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold flex items-center gap-1.5';
+        icon.className = 'fa-solid fa-wifi';
+        text.textContent = 'Offline (Antrean Lokal)';
+        return;
+      }
+
+      if (isSyncingWrite || customState === 'syncing') {
+        badge.className = 'px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 text-xs font-bold flex items-center gap-1.5';
+        icon.className = 'fa-solid fa-rotate fa-spin';
+        text.textContent = 'Sinkronisasi...';
+        return;
+      }
+
+      badge.className = 'px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold flex items-center gap-1.5';
+      icon.className = 'fa-solid fa-cloud-check';
+      text.textContent = 'Online • Tersinkron';
+    }
+
+    window.addEventListener('online', () => {
+      updateSyncStatusBadge('online');
+      showToast('Kembali Online! Data otomatis disinkronkan ke Cloud.', 'success');
+    });
+    window.addEventListener('offline', () => {
+      updateSyncStatusBadge('offline');
+      showToast('Koneksi terputus (Offline). Transaksi akan disinkronkan saat online.', 'warning');
+    });
+
+    /* ============================================================================
+       INISIALISASI FIREBASE AUTH & REAL-TIME LISTENERS
+       ============================================================================ */
+    async function initFirebaseAuthAndSync() {
+      updateSyncStatusBadge('syncing');
       try {
-        const raw = localStorage.getItem(DB_KEY);
-        if (!raw) {
-          const initial = createDefaultDatabase();
-          localStorage.setItem(DB_KEY, JSON.stringify(initial));
-          return initial;
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
         }
-        return JSON.parse(raw);
       } catch (err) {
-        console.error('Database load error:', err);
-        return createDefaultDatabase();
+        console.error('Firebase Auth Error:', err);
+        updateSyncStatusBadge('offline');
+        showToast('Gagal menghubungkan autentikasi Cloud: ' + err.message, 'error');
       }
     }
 
-    // Commit atomik dengan validasi snapshot sebelum menyimpan permanen
-    function commitDatabase(mutatorFn) {
-      const backupSnapshot = JSON.stringify(db);
+    onAuthStateChanged(auth, async (user) => {
+      currentFirebaseUser = user;
+      if (!user) return;
+
+      const uidLabel = document.getElementById('sidebar-uid-label');
+      const setUidEl = document.getElementById('set-cloud-uid');
+      const setAppEl = document.getElementById('set-cloud-appid');
+      if (uidLabel) uidLabel.textContent = `UID: ${user.uid}`;
+      if (setUidEl) setUidEl.textContent = user.uid;
+      if (setAppEl) setAppEl.textContent = appId;
+
+      await seedInitialCloudDataIfEmpty();
+      attachRealtimeListeners();
+    });
+
+    // Membuat data awal di Firestore jika database masih kosong pertama kali
+    async function seedInitialCloudDataIfEmpty() {
+      if (!currentFirebaseUser) return;
       try {
-        mutatorFn(db);
-        // Validasi integritas stok tidak negatif
-        for (const p of db.products) {
-          if (isNaN(p.stockLiter) || p.stockLiter < -0.0001) {
-            throw new Error(`Stok ${p.name} tidak mencukupi!`);
-          }
-          p.stockLiter = Math.max(0, Number(p.stockLiter.toFixed(4)));
+        const settingsSnap = await getDoc(colRefs.settings);
+        if (!settingsSnap.exists()) {
+          const def = createDefaultDatabase();
+          const batch = writeBatch(firestore);
+          batch.set(colRefs.settings, def.settings);
+          def.products.forEach(p => batch.set(doc(colRefs.products, p.id), p));
+          def.purchases.forEach(bm => batch.set(doc(colRefs.purchases, bm.id), bm));
+          def.cashMovements.forEach(cm => batch.set(doc(colRefs.cashMovements, cm.id), cm));
+          def.stockLogs.forEach(sl => batch.set(doc(colRefs.stockLogs, sl.id), sl));
+          await batch.commit();
         }
-        localStorage.setItem(DB_KEY, JSON.stringify(db));
-        refreshAllViews();
-        return true;
-      } catch (error) {
-        db = JSON.parse(backupSnapshot);
-        showToast(error.message || 'Transaksi dibatalkan karena kesalahan data.', 'error');
-        return false;
+      } catch (err) {
+        console.error('Seed initial data error:', err);
       }
+    }
+
+    function detachRealtimeListeners() {
+      activeUnsubscribers.forEach(unsub => unsub());
+      activeUnsubscribers = [];
+    }
+
+    function attachRealtimeListeners() {
+      if (!currentFirebaseUser) return;
+      detachRealtimeListeners();
+
+      const onErrorHandler = (err) => {
+        console.error('Firestore listener error:', err);
+        updateSyncStatusBadge('offline');
+        showToast('Gangguan sinkronisasi Firestore: ' + err.message, 'error');
+      };
+
+      // 1. Listener Pengaturan Usaha & Akun
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.settings, (snap) => {
+          if (snap.exists()) {
+            db.settings = { ...db.settings, ...snap.data() };
+          }
+          isCloudInitialized = true;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 2. Listener Produk & Stok Liter Real-Time
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.products, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          if (list.length > 0) {
+            list.sort((a, b) => a.id.localeCompare(b.id));
+            db.products = list;
+          }
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 3. Listener Barang Masuk
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.purchases, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+          db.purchases = list;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 4. Listener Penjualan POS
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.sales, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          db.sales = list;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 5. Listener Pengeluaran Usaha
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.expenses, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+          db.expenses = list;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 6. Listener Manajemen Kas
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.cashMovements, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id.localeCompare(a.id));
+          db.cashMovements = list;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
+
+      // 7. Listener Kartu Mutasi Stok
+      activeUnsubscribers.push(
+        onSnapshot(colRefs.stockLogs, (snap) => {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          db.stockLogs = list;
+          updateSyncStatusBadge('online');
+          if (isAuthenticatedAdmin) refreshAllViews();
+        }, onErrorHandler)
+      );
     }
 
     /* ============================================================================
@@ -1604,14 +1828,31 @@
     /* ============================================================================
        AUTHENTICATION & NAVIGATION
        ============================================================================ */
-    document.getElementById('login-form').addEventListener('submit', function (e) {
+    document.getElementById('login-form').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) {
+        showToast('Menghubungkan ke server Cloud, silakan coba beberapa detik lagi...', 'warning');
+        await initFirebaseAuthAndSync();
+        if (!currentFirebaseUser) return;
+      }
+
       const user = document.getElementById('login-username').value.trim();
       const pass = document.getElementById('login-password').value;
+
+      // Pastikan baca kredensial terbaru langsung dari Firestore jika tersedia
+      try {
+        const snap = await getDoc(colRefs.settings);
+        if (snap.exists()) {
+          db.settings = { ...db.settings, ...snap.data() };
+        }
+      } catch (err) {
+        console.warn('Menggunakan cache kredensial:', err.message);
+      }
+
       if (user === db.settings.adminUsername && pass === db.settings.adminPassword) {
-        sessionStorage.setItem(SESSION_KEY, 'authenticated');
+        isAuthenticatedAdmin = true;
         showAppShell();
-        showToast('Selamat datang, Administrator!');
+        showToast('Login berhasil! Terhubung ke database Cloud Firestore.');
       } else {
         showToast('Username atau Password salah!', 'error');
       }
@@ -1627,7 +1868,7 @@
     }
 
     function logoutAdmin() {
-      sessionStorage.removeItem(SESSION_KEY);
+      isAuthenticatedAdmin = false;
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('floating-calc-btn').classList.add('hidden');
       document.getElementById('quick-calc-drawer').classList.add('hidden');
@@ -1671,13 +1912,11 @@
         document.getElementById('page-subtitle').textContent = PAGE_META[viewId][1];
       }
 
-      // Close mobile sidebar if open
       const sidebar = document.getElementById('sidebar');
       const backdrop = document.getElementById('sidebar-backdrop');
       sidebar.classList.add('-translate-x-full');
       backdrop.classList.add('hidden');
 
-      // Re-render charts on view enter
       if (viewId === 'dashboard') renderDashboardChart();
       if (viewId === 'analisis') renderAnalysisView();
       if (viewId === 'laporan') renderReportView();
@@ -1743,7 +1982,6 @@
 
       const keuntunganKotor = omzet - modalTerjual;
 
-      // Pengeluaran operasional dipisahkan dari pembelian stok bensin agar tidak double counting
       let pengeluaranOperasional = 0;
       let pengeluaranTunai = 0;
       let pengeluaranTransfer = 0;
@@ -1756,7 +1994,6 @@
 
       const keuntunganBersih = keuntunganKotor - pengeluaranOperasional;
 
-      // Total pembelian stok (kulakan)
       let totalPembelianStok = 0;
       let totalLiterMasuk = 0;
       let pembelianTunai = 0;
@@ -1769,7 +2006,6 @@
         else pembelianTransfer += p.totalCost;
       });
 
-      // Mutasi Kas (Saldo Awal, Penambahan Modal, Pengambilan Pribadi, Pengeluaran Kas)
       let saldoAwalTunai = 0;
       let tambahModalTunai = 0;
       let keluarKasManualTunai = 0;
@@ -1872,7 +2108,6 @@
       document.getElementById('dash-kas-tunai').textContent = formatRp(allTimeCash.saldoKasTunai);
       document.getElementById('dash-transfer').textContent = formatRp(allTimeCash.saldoTransfer);
 
-      // List Status Stok per Produk di Dashboard
       const listEl = document.getElementById('dash-product-stock-list');
       listEl.innerHTML = db.products.map(p => {
         const btl = Math.floor(p.stockLiter / p.capacityLiter);
@@ -2037,12 +2272,14 @@
     }
 
     /* ============================================================================
-       3. MENU BARANG MASUK
+       3. MENU BARANG MASUK (ATOMIC FIRESTORE TRANSACTION)
        ============================================================================ */
     function populateBarangMasukSelect() {
       const sel = document.getElementById('bm-produk');
       if (!sel) return;
+      const prevVal = sel.value;
       sel.innerHTML = db.products.map(p => `<option value="${p.id}">${p.name} (Kapasitas ${p.capacityLiter}L)</option>`).join('');
+      if (prevVal && db.products.some(p => p.id === prevVal)) sel.value = prevVal;
       calcBarangMasukPreview();
     }
 
@@ -2057,8 +2294,10 @@
       document.getElementById('bm-preview-total').textContent = formatRp(total);
     }
 
-    document.getElementById('form-barang-masuk').addEventListener('submit', function (e) {
+    document.getElementById('form-barang-masuk').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
+
       const editId = document.getElementById('bm-edit-id').value;
       const date = document.getElementById('bm-tanggal').value;
       const productId = document.getElementById('bm-produk').value;
@@ -2077,69 +2316,99 @@
       const bottles = Math.floor(liters / prod.capacityLiter);
       const totalCost = Math.round(liters * pricePerLiter);
 
-      const ok = commitDatabase(state => {
-        if (editId) {
-          const idx = state.purchases.findIndex(x => x.id === editId);
-          if (idx === -1) throw new Error('Data pembelian tidak ditemukan.');
-          const old = state.purchases[idx];
-          const oldProd = state.products.find(p => p.id === old.productId);
-          if (oldProd) oldProd.stockLiter -= old.liters;
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
 
-          const targetProd = state.products.find(p => p.id === productId);
-          targetProd.stockLiter += liters;
+      try {
+        await runTransaction(firestore, async (tx) => {
+          const targetProdRef = doc(colRefs.products, productId);
+          const targetProdSnap = await tx.get(targetProdRef);
+          if (!targetProdSnap.exists()) throw new Error('Produk tujuan tidak ditemukan di server.');
+          const targetProdData = targetProdSnap.data();
 
-          state.purchases[idx] = {
-            ...old,
-            date,
-            productId,
-            supplier,
-            liters,
-            bottles,
-            pricePerLiter,
-            totalCost,
-            paymentSource,
-            note
-          };
-          state.stockLogs.unshift({
-            id: 'STK-' + Date.now(),
-            timestamp: new Date().toISOString(),
-            type: 'KOREKSI MASUK',
-            productId,
-            deltaLiter: liters - old.liters,
-            deltaBottles: bottles - old.bottles,
-            note: `Edit pembelian (${supplier})`
-          });
-        } else {
-          const targetProd = state.products.find(p => p.id === productId);
-          targetProd.stockLiter += liters;
-          const newId = 'BM-' + Date.now();
-          state.purchases.unshift({
-            id: newId,
-            date,
-            productId,
-            supplier,
-            liters,
-            bottles,
-            pricePerLiter,
-            totalCost,
-            paymentSource,
-            note
-          });
-          state.stockLogs.unshift({
-            id: 'STK-' + Date.now(),
-            timestamp: new Date().toISOString(),
-            type: 'MASUK',
-            productId,
-            deltaLiter: liters,
-            deltaBottles: bottles,
-            note: `Pembelian dari ${supplier}`
-          });
-        }
-      });
+          if (editId) {
+            const purchaseRef = doc(colRefs.purchases, editId);
+            const purchaseSnap = await tx.get(purchaseRef);
+            if (!purchaseSnap.exists()) throw new Error('Data pembelian tidak ditemukan.');
+            const old = purchaseSnap.data();
 
-      if (ok) {
+            if (old.productId === productId) {
+              const newStock = Number((targetProdData.stockLiter - old.liters + liters).toFixed(4));
+              if (newStock < 0) throw new Error('Stok tidak boleh menjadi negatif setelah edit.');
+              tx.update(targetProdRef, { stockLiter: newStock });
+            } else {
+              const oldProdRef = doc(colRefs.products, old.productId);
+              const oldProdSnap = await tx.get(oldProdRef);
+              if (oldProdSnap.exists()) {
+                const oldProdNewStock = Number((oldProdSnap.data().stockLiter - old.liters).toFixed(4));
+                if (oldProdNewStock < 0) throw new Error('Stok produk lama tidak mencukupi untuk dikoreksi.');
+                tx.update(oldProdRef, { stockLiter: oldProdNewStock });
+              }
+              const newTargetStock = Number((targetProdData.stockLiter + liters).toFixed(4));
+              tx.update(targetProdRef, { stockLiter: newTargetStock });
+            }
+
+            tx.set(purchaseRef, {
+              id: editId,
+              date,
+              productId,
+              supplier,
+              liters,
+              bottles,
+              pricePerLiter,
+              totalCost,
+              paymentSource,
+              note
+            });
+
+            const logId = 'STK-' + Date.now();
+            tx.set(doc(colRefs.stockLogs, logId), {
+              id: logId,
+              timestamp: new Date().toISOString(),
+              type: 'KOREKSI MASUK',
+              productId,
+              deltaLiter: Number((liters - old.liters).toFixed(4)),
+              deltaBottles: bottles - old.bottles,
+              note: `Edit pembelian (${supplier})`
+            });
+          } else {
+            const newStock = Number((targetProdData.stockLiter + liters).toFixed(4));
+            tx.update(targetProdRef, { stockLiter: newStock });
+
+            const newId = 'BM-' + Date.now();
+            tx.set(doc(colRefs.purchases, newId), {
+              id: newId,
+              date,
+              productId,
+              supplier,
+              liters,
+              bottles,
+              pricePerLiter,
+              totalCost,
+              paymentSource,
+              note
+            });
+
+            const logId = 'STK-' + Date.now();
+            tx.set(doc(colRefs.stockLogs, logId), {
+              id: logId,
+              timestamp: new Date().toISOString(),
+              type: 'MASUK',
+              productId,
+              deltaLiter: liters,
+              deltaBottles: bottles,
+              note: `Pembelian dari ${supplier}`
+            });
+          }
+        });
+
         resetBarangMasukForm();
-        showToast(editId ? 'Data barang masuk berhasil diperbarui!' : 'Stok barang masuk berhasil disimpan!');
+        showToast(editId ? 'Data barang masuk berhasil diperbarui di Cloud!' : 'Stok barang masuk tersimpan & tersinkronisasi!');
+      } catch (error) {
+        showToast('Gagal menyimpan barang masuk: ' + error.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
       }
     });
 
@@ -2172,7 +2441,7 @@
     function confirmDeleteBarangMasuk(id) {
       openModal({
         title: '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Konfirmasi Hapus Barang Masuk',
-        bodyHTML: '<p class="text-slate-600">Menghapus data pembelian ini akan otomatis <strong>mengurangi stok liter</strong> produk terkait. Lanjutkan?</p>',
+        bodyHTML: '<p class="text-slate-600">Menghapus data pembelian ini akan otomatis <strong>mengurangi stok liter</strong> produk terkait secara atomik di semua perangkat. Lanjutkan?</p>',
         footerHTML: `
           <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs">Batal</button>
           <button onclick="deleteBarangMasuk('${id}')" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs">Ya, Hapus</button>
@@ -2180,26 +2449,46 @@
       });
     }
 
-    function deleteBarangMasuk(id) {
+    async function deleteBarangMasuk(id) {
       closeModal();
-      const ok = commitDatabase(state => {
-        const idx = state.purchases.findIndex(p => p.id === id);
-        if (idx === -1) throw new Error('Data tidak ditemukan');
-        const item = state.purchases[idx];
-        const prod = state.products.find(p => p.id === item.productId);
-        if (prod) prod.stockLiter -= item.liters;
-        state.purchases.splice(idx, 1);
-        state.stockLogs.unshift({
-          id: 'STK-' + Date.now(),
-          timestamp: new Date().toISOString(),
-          type: 'HAPUS MASUK',
-          productId: item.productId,
-          deltaLiter: -item.liters,
-          deltaBottles: -item.bottles,
-          note: `Hapus riwayat pembelian (${item.supplier})`
+      if (!currentFirebaseUser) return;
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+
+      try {
+        await runTransaction(firestore, async (tx) => {
+          const purchaseRef = doc(colRefs.purchases, id);
+          const purchaseSnap = await tx.get(purchaseRef);
+          if (!purchaseSnap.exists()) throw new Error('Data pembelian tidak ditemukan.');
+          const item = purchaseSnap.data();
+
+          const prodRef = doc(colRefs.products, item.productId);
+          const prodSnap = await tx.get(prodRef);
+          if (prodSnap.exists()) {
+            const newStock = Number((prodSnap.data().stockLiter - item.liters).toFixed(4));
+            if (newStock < 0) throw new Error('Stok sudah terpakai penjualan, tidak dapat menghapus pembelian ini.');
+            tx.update(prodRef, { stockLiter: newStock });
+          }
+
+          tx.delete(purchaseRef);
+          const logId = 'STK-' + Date.now();
+          tx.set(doc(colRefs.stockLogs, logId), {
+            id: logId,
+            timestamp: new Date().toISOString(),
+            type: 'HAPUS MASUK',
+            productId: item.productId,
+            deltaLiter: -item.liters,
+            deltaBottles: -item.bottles,
+            note: `Hapus riwayat pembelian (${item.supplier})`
+          });
         });
-      });
-      if (ok) showToast('Riwayat barang masuk dihapus & stok disesuaikan.');
+        showToast('Riwayat barang masuk dihapus & stok disesuaikan.');
+      } catch (err) {
+        showToast('Gagal menghapus: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     }
 
     function resetBmFilter() {
@@ -2259,10 +2548,11 @@
     }
 
     /* ============================================================================
-       4. MENU KASIR / PENJUALAN (POS)
+       4. MENU KASIR / PENJUALAN (ATOMIC FIRESTORE TRANSACTION)
        ============================================================================ */
-    let posCart = []; // [{ productId, qty }]
+    let posCart = [];
     let posPaymentMethod = 'tunai';
+    let isSubmittingPos = false;
 
     function renderPosView() {
       const grid = document.getElementById('pos-product-grid');
@@ -2464,7 +2754,10 @@
       }
     }
 
-    function submitPosTransaction(shouldPrint = false) {
+    // Transaksi Penjualan Atomik (Mencegah Race Condition jika HP & Laptop dipakai bersamaan)
+    async function submitPosTransaction(shouldPrint = false) {
+      if (isSubmittingPos || !currentFirebaseUser) return;
+
       const summary = getPosSummary();
       if (summary.items.length === 0) {
         showToast('Keranjang belanja masih kosong!', 'error');
@@ -2477,18 +2770,13 @@
         return;
       }
 
-      // Validasi stok setiap item sebelum commit
-      for (const item of summary.items) {
-        const prod = getProductById(item.productId);
-        if (prod.stockLiter + 0.0001 < item.liters) {
-          showToast(`Stok ${prod.name} tidak mencukupi!`, 'error');
-          return;
-        }
-      }
+      isSubmittingPos = true;
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
 
       const change = paid - summary.grandTotal;
       const note = document.getElementById('pos-note').value.trim();
-      const trxId = 'TRX-' + Date.now();
+      const trxId = 'TRX-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6).toUpperCase();
       const today = getTodayISO();
       const timestamp = new Date().toISOString();
 
@@ -2504,32 +2792,57 @@
         paymentMethod: posPaymentMethod,
         paidAmount: paid,
         changeAmount: change,
-        note
+        note,
+        deviceUid: currentFirebaseUser.uid
       };
 
-      const ok = commitDatabase(state => {
-        for (const item of summary.items) {
-          const prod = state.products.find(p => p.id === item.productId);
-          prod.stockLiter -= item.liters;
-          state.stockLogs.unshift({
-            id: 'STK-' + Date.now() + '-' + item.productId,
-            timestamp,
-            type: 'KELUAR (JUAL)',
-            productId: item.productId,
-            deltaLiter: -item.liters,
-            deltaBottles: -item.qty,
-            note: `Penjualan Nota ${trxId}`
-          });
-        }
-        state.sales.unshift(saleRecord);
-      });
+      try {
+        await runTransaction(firestore, async (tx) => {
+          // 1. Baca semua dokumen produk langsung dari server Firestore untuk verifikasi stok real-time
+          const productSnaps = [];
+          for (const item of summary.items) {
+            const pRef = doc(colRefs.products, item.productId);
+            const pSnap = await tx.get(pRef);
+            if (!pSnap.exists()) throw new Error(`Produk ${item.name} tidak ditemukan.`);
+            const currentServerStock = Number(pSnap.data().stockLiter || 0);
+            if (currentServerStock + 0.0001 < item.liters) {
+              throw new Error(`Stok ${item.name} di server tidak mencukupi (Tersisa: ${formatLiter(currentServerStock)}). Kemungkinan baru terjual di perangkat lain.`);
+            }
+            productSnaps.push({ ref: pRef, item, currentServerStock });
+          }
 
-      if (ok) {
+          // 2. Kurangi stok dan catat log mutasi stok secara atomik
+          for (const entry of productSnaps) {
+            const updatedStock = Math.max(0, Number((entry.currentServerStock - entry.item.liters).toFixed(4)));
+            tx.update(entry.ref, { stockLiter: updatedStock });
+
+            const logId = 'STK-' + Date.now() + '-' + entry.item.productId + '-' + Math.random().toString(36).substring(2, 5);
+            tx.set(doc(colRefs.stockLogs, logId), {
+              id: logId,
+              timestamp,
+              type: 'KELUAR (JUAL)',
+              productId: entry.item.productId,
+              deltaLiter: -entry.item.liters,
+              deltaBottles: -entry.item.qty,
+              note: `Penjualan Nota ${trxId}`
+            });
+          }
+
+          // 3. Simpan dokumen transaksi penjualan
+          tx.set(doc(colRefs.sales, trxId), saleRecord);
+        });
+
         clearPosCart();
-        showToast(`Transaksi ${trxId} berhasil disimpan! Kembalian: ${formatRp(change)}`);
+        showToast(`Transaksi ${trxId} tersimpan di Cloud! Kembalian: ${formatRp(change)}`);
         if (shouldPrint) {
           printReceiptModal(saleRecord);
         }
+      } catch (err) {
+        showToast('Transaksi dibatalkan: ' + err.message, 'error');
+      } finally {
+        isSubmittingPos = false;
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
       }
     }
 
@@ -2786,39 +3099,33 @@
     }
 
     function runBusinessCalcs() {
-      // 1. Botol
       const l = parseFloat(document.getElementById('bc-liter').value) || 0;
       const cap = parseFloat(document.getElementById('bc-cap').value) || 1;
       document.getElementById('bc-res-botol').textContent = `${cap > 0 ? Math.floor(l / cap) : 0} Botol`;
 
-      // 2. Penjualan
       const sq = parseFloat(document.getElementById('bc-sell-qty').value) || 0;
       const sp = parseFloat(document.getElementById('bc-sell-price').value) || 0;
       document.getElementById('bc-res-sell').textContent = formatRp(sq * sp);
 
-      // 3. Modal
       const cq = parseFloat(document.getElementById('bc-cost-qty').value) || 0;
       const cp = parseFloat(document.getElementById('bc-cost-price').value) || 0;
       document.getElementById('bc-res-cost').textContent = formatRp(cq * cp);
 
-      // 4. Keuntungan
       const ps = parseFloat(document.getElementById('bc-prof-sell').value) || 0;
       const pc = parseFloat(document.getElementById('bc-prof-cost').value) || 0;
       document.getElementById('bc-res-prof').textContent = formatRp(ps - pc);
 
-      // 5. Pengeluaran
       const e1 = parseFloat(document.getElementById('bc-exp-1').value) || 0;
       const e2 = parseFloat(document.getElementById('bc-exp-2').value) || 0;
       document.getElementById('bc-res-exp').textContent = formatRp(e1 + e2);
 
-      // 6. Kembalian
       const cpay = parseFloat(document.getElementById('bc-chg-pay').value) || 0;
       const cbill = parseFloat(document.getElementById('bc-chg-bill').value) || 0;
       document.getElementById('bc-res-chg').textContent = formatRp(cpay - cbill);
     }
 
     /* ============================================================================
-       7. MENU PENGELUARAN
+       7. MENU PENGELUARAN (FIRESTORE CLOUD SYNC)
        ============================================================================ */
     function toggleExpCategoryHint() {
       const cat = document.getElementById('exp-kategori').value;
@@ -2832,8 +3139,10 @@
       }
     }
 
-    document.getElementById('form-pengeluaran').addEventListener('submit', function (e) {
+    document.getElementById('form-pengeluaran').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
+
       const editId = document.getElementById('exp-edit-id').value;
       const date = document.getElementById('exp-tanggal').value;
       const category = document.getElementById('exp-kategori').value;
@@ -2847,27 +3156,27 @@
         return;
       }
 
-      const ok = commitDatabase(state => {
-        if (editId) {
-          const idx = state.expenses.findIndex(x => x.id === editId);
-          if (idx === -1) throw new Error('Data pengeluaran tidak ditemukan.');
-          state.expenses[idx] = { ...state.expenses[idx], date, category, amount, source, note, proof };
-        } else {
-          state.expenses.unshift({
-            id: 'EXP-' + Date.now(),
-            date,
-            category,
-            amount,
-            source,
-            note,
-            proof
-          });
-        }
-      });
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
 
-      if (ok) {
+      try {
+        const docId = editId || ('EXP-' + Date.now());
+        await setDoc(doc(colRefs.expenses, docId), {
+          id: docId,
+          date,
+          category,
+          amount,
+          source,
+          note,
+          proof
+        });
         resetExpenseForm();
-        showToast(editId ? 'Pengeluaran berhasil diperbarui!' : 'Pengeluaran usaha berhasil dicatat!');
+        showToast(editId ? 'Pengeluaran berhasil diperbarui di Cloud!' : 'Pengeluaran usaha tersimpan di Cloud!');
+      } catch (err) {
+        showToast('Gagal menyimpan pengeluaran: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
       }
     });
 
@@ -2897,7 +3206,7 @@
     function confirmDeleteExpense(id) {
       openModal({
         title: '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Hapus Pengeluaran',
-        bodyHTML: '<p class="text-slate-600">Apakah Anda yakin ingin menghapus catatan pengeluaran ini?</p>',
+        bodyHTML: '<p class="text-slate-600">Apakah Anda yakin ingin menghapus catatan pengeluaran ini dari database Cloud?</p>',
         footerHTML: `
           <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs">Batal</button>
           <button onclick="deleteExpense('${id}')" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs">Hapus</button>
@@ -2905,12 +3214,20 @@
       });
     }
 
-    function deleteExpense(id) {
+    async function deleteExpense(id) {
       closeModal();
-      const ok = commitDatabase(state => {
-        state.expenses = state.expenses.filter(e => e.id !== id);
-      });
-      if (ok) showToast('Catatan pengeluaran dihapus.');
+      if (!currentFirebaseUser) return;
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+      try {
+        await deleteDoc(doc(colRefs.expenses, id));
+        showToast('Catatan pengeluaran dihapus dari Cloud.');
+      } catch (err) {
+        showToast('Gagal menghapus: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     }
 
     function renderExpensesView() {
@@ -2960,7 +3277,6 @@
       document.getElementById('inv-in-liter').textContent = `+${formatLiter(m.totalLiterMasuk)}`;
       document.getElementById('inv-out-liter').textContent = `-${formatLiter(m.totalLiterKeluar)}`;
 
-      // Peringatan Stok Minimum
       const lowProds = db.products.filter(p => p.stockLiter <= db.settings.minStockLiter);
       const warnBanner = document.getElementById('stock-warning-banner');
       const topBadge = document.getElementById('low-stock-badge');
@@ -3013,7 +3329,6 @@
       document.getElementById('an-profit-b').textContent = formatRp(m.profitProdB);
       document.getElementById('an-ops-exp').textContent = formatRp(m.pengeluaranOperasional);
 
-      // Hitung rata-rata harian & hari paling ramai dari transaksi asli
       const dayMap = {};
       m.sales.forEach(s => {
         dayMap[s.date] = (dayMap[s.date] || 0) + s.totalAmount;
@@ -3037,7 +3352,6 @@
       }
       document.getElementById('an-busiest-day').textContent = busiestDay;
 
-      // Grafik Bulanan
       const mCtx = document.getElementById('analysisMonthlyChart');
       if (mCtx) {
         const now = new Date();
@@ -3067,7 +3381,6 @@
         });
       }
 
-      // Grafik Komposisi Produk
       const pCtx = document.getElementById('analysisProductChart');
       if (pCtx) {
         if (analysisProductChart) analysisProductChart.destroy();
@@ -3087,7 +3400,7 @@
     }
 
     /* ============================================================================
-       10. MENU RIWAYAT TRANSAKSI LENGKAP (AUDIT & EDIT/HAPUS)
+       10. MENU RIWAYAT TRANSAKSI LENGKAP (AUDIT & ATOMIC DELETE)
        ============================================================================ */
     function renderHistoryTable() {
       const q = (document.getElementById('hist-search')?.value || '').toLowerCase();
@@ -3097,7 +3410,6 @@
 
       const records = [];
 
-      // 1. Penjualan
       db.sales.forEach(s => {
         const desc = s.items.map(i => `${i.name} (${i.qty} btl)`).join(', ');
         records.push({
@@ -3114,7 +3426,6 @@
         });
       });
 
-      // 2. Barang Masuk
       db.purchases.forEach(p => {
         const prod = getProductById(p.productId);
         records.push({
@@ -3131,7 +3442,6 @@
         });
       });
 
-      // 3. Pengeluaran
       db.expenses.forEach(e => {
         records.push({
           id: e.id,
@@ -3147,7 +3457,6 @@
         });
       });
 
-      // 4. Mutasi Kas
       db.cashMovements.forEach(c => {
         records.push({
           id: c.id,
@@ -3253,7 +3562,7 @@
     function confirmDeleteHistoryRecord(kind, id) {
       openModal({
         title: '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Konfirmasi Hapus Transaksi',
-        bodyHTML: '<p class="text-slate-600">Menghapus transaksi akan otomatis mengembalikan/menyesuaikan stok bensin dan saldo kas agar pembukuan tetap akurat. Lanjutkan?</p>',
+        bodyHTML: '<p class="text-slate-600">Menghapus transaksi akan otomatis mengembalikan/menyesuaikan stok bensin dan saldo kas di Cloud agar pembukuan tetap akurat. Lanjutkan?</p>',
         footerHTML: `
           <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs">Batal</button>
           <button onclick="executeDeleteHistoryRecord('${kind}', '${id}')" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs">Ya, Hapus & Sesuaikan</button>
@@ -3261,35 +3570,53 @@
       });
     }
 
-    function executeDeleteHistoryRecord(kind, id) {
+    async function executeDeleteHistoryRecord(kind, id) {
       closeModal();
+      if (!currentFirebaseUser) return;
       if (kind === 'barang_masuk') return deleteBarangMasuk(id);
       if (kind === 'pengeluaran') return deleteExpense(id);
 
-      const ok = commitDatabase(state => {
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+
+      try {
         if (kind === 'penjualan') {
-          const idx = state.sales.findIndex(s => s.id === id);
-          if (idx === -1) throw new Error('Nota penjualan tidak ditemukan.');
-          const sale = state.sales[idx];
-          sale.items.forEach(item => {
-            const prod = state.products.find(p => p.id === item.productId);
-            if (prod) prod.stockLiter += item.liters;
-            state.stockLogs.unshift({
-              id: 'STK-' + Date.now(),
-              timestamp: new Date().toISOString(),
-              type: 'BATAL JUAL',
-              productId: item.productId,
-              deltaLiter: item.liters,
-              deltaBottles: item.qty,
-              note: `Pembatalan/hapus nota ${sale.id}`
-            });
+          await runTransaction(firestore, async (tx) => {
+            const saleRef = doc(colRefs.sales, id);
+            const saleSnap = await tx.get(saleRef);
+            if (!saleSnap.exists()) throw new Error('Nota penjualan tidak ditemukan.');
+            const sale = saleSnap.data();
+
+            for (const item of sale.items) {
+              const pRef = doc(colRefs.products, item.productId);
+              const pSnap = await tx.get(pRef);
+              if (pSnap.exists()) {
+                const restoredStock = Number((pSnap.data().stockLiter + item.liters).toFixed(4));
+                tx.update(pRef, { stockLiter: restoredStock });
+              }
+              const logId = 'STK-' + Date.now() + '-' + item.productId;
+              tx.set(doc(colRefs.stockLogs, logId), {
+                id: logId,
+                timestamp: new Date().toISOString(),
+                type: 'BATAL JUAL',
+                productId: item.productId,
+                deltaLiter: item.liters,
+                deltaBottles: item.qty,
+                note: `Pembatalan/hapus nota ${sale.id}`
+              });
+            }
+            tx.delete(saleRef);
           });
-          state.sales.splice(idx, 1);
         } else if (kind === 'kas') {
-          state.cashMovements = state.cashMovements.filter(c => c.id !== id);
+          await deleteDoc(doc(colRefs.cashMovements, id));
         }
-      });
-      if (ok) showToast('Transaksi berhasil dihapus & saldo disesuaikan.');
+        showToast('Transaksi berhasil dihapus & saldo disesuaikan.');
+      } catch (err) {
+        showToast('Gagal menghapus transaksi: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     }
 
     /* ============================================================================
@@ -3507,8 +3834,10 @@
     /* ============================================================================
        12. MENU MANAJEMEN KAS
        ============================================================================ */
-    document.getElementById('form-kas').addEventListener('submit', function (e) {
+    document.getElementById('form-kas').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
+
       const date = document.getElementById('kas-tanggal').value;
       const type = document.getElementById('kas-jenis').value;
       const account = document.getElementById('kas-akun').value;
@@ -3520,21 +3849,27 @@
         return;
       }
 
-      const ok = commitDatabase(state => {
-        state.cashMovements.unshift({
-          id: 'KAS-' + Date.now(),
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+
+      try {
+        const id = 'KAS-' + Date.now();
+        await setDoc(doc(colRefs.cashMovements, id), {
+          id,
           date,
           type,
           account,
           amount,
           note
         });
-      });
-
-      if (ok) {
         this.reset();
         document.getElementById('kas-tanggal').value = getTodayISO();
-        showToast('Mutasi kas berhasil dicatat!');
+        showToast('Mutasi kas berhasil dicatat & disinkronkan!');
+      } catch (err) {
+        showToast('Gagal menyimpan mutasi kas: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
       }
     });
 
@@ -3604,7 +3939,7 @@
     }
 
     /* ============================================================================
-       13. PENGATURAN & BACKUP / PEMULIHAN DATA
+       13. PENGATURAN & BACKUP / PEMULIHAN DATA CLOUD
        ============================================================================ */
     function renderSettingsView() {
       document.getElementById('set-biz-name').value = db.settings.businessName;
@@ -3623,23 +3958,34 @@
       document.getElementById('set-pb-cap').value = pb.capacityLiter;
     }
 
-    document.getElementById('form-settings-business').addEventListener('submit', function (e) {
+    document.getElementById('form-settings-business').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
       const name = document.getElementById('set-biz-name').value.trim();
       const addr = document.getElementById('set-biz-address').value.trim();
       const minStock = parseFloat(document.getElementById('set-min-stock').value);
       if (!name || minStock <= 0) return;
 
-      const ok = commitDatabase(state => {
-        state.settings.businessName = name;
-        state.settings.address = addr;
-        state.settings.minStockLiter = minStock;
-      });
-      if (ok) showToast('Profil usaha berhasil diperbarui!');
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+      try {
+        await updateDoc(colRefs.settings, {
+          businessName: name,
+          address: addr,
+          minStockLiter: minStock
+        });
+        showToast('Profil usaha berhasil diperbarui di Cloud!');
+      } catch (err) {
+        showToast('Gagal menyimpan profil: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     });
 
-    document.getElementById('form-settings-products').addEventListener('submit', function (e) {
+    document.getElementById('form-settings-products').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
       const paModal = parseFloat(document.getElementById('set-pa-modal').value);
       const paJual = parseFloat(document.getElementById('set-pa-jual').value);
       const paCap = parseFloat(document.getElementById('set-pa-cap').value);
@@ -3653,35 +3999,45 @@
         return;
       }
 
-      const ok = commitDatabase(state => {
-        const pa = state.products.find(p => p.id === 'prod_a');
-        pa.modal = paModal;
-        pa.price = paJual;
-        pa.capacityLiter = paCap;
-
-        const pb = state.products.find(p => p.id === 'prod_b');
-        pb.modal = pbModal;
-        pb.price = pbJual;
-        pb.capacityLiter = pbCap;
-      });
-      if (ok) showToast('Harga modal, harga jual, dan kapasitas botol berhasil disimpan!');
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+      try {
+        const batch = writeBatch(firestore);
+        batch.update(doc(colRefs.products, 'prod_a'), { modal: paModal, price: paJual, capacityLiter: paCap });
+        batch.update(doc(colRefs.products, 'prod_b'), { modal: pbModal, price: pbJual, capacityLiter: pbCap });
+        await batch.commit();
+        showToast('Harga modal, harga jual, dan kapasitas botol tersinkronisasi!');
+      } catch (err) {
+        showToast('Gagal memperbarui produk: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     });
 
-    document.getElementById('form-settings-account').addEventListener('submit', function (e) {
+    document.getElementById('form-settings-account').addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (!currentFirebaseUser) return;
       const u = document.getElementById('set-admin-user').value.trim();
       const p = document.getElementById('set-admin-pass').value;
       if (!u || p.length < 4) {
         showToast('Password minimal 4 karakter.', 'error');
         return;
       }
-      const ok = commitDatabase(state => {
-        state.settings.adminUsername = u;
-        state.settings.adminPassword = p;
-      });
-      if (ok) {
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+      try {
+        await updateDoc(colRefs.settings, {
+          adminUsername: u,
+          adminPassword: p
+        });
         document.getElementById('set-admin-pass').value = '';
-        showToast('Username dan password admin diperbarui!');
+        showToast('Username dan password admin diperbarui di Cloud!');
+      } catch (err) {
+        showToast('Gagal memperbarui akun: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
       }
     });
 
@@ -3691,7 +4047,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Backup_SPBU_Mini_${getTodayISO()}.json`;
+      a.download = `Backup_Cloud_SPBU_Mini_${getTodayISO()}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('File backup JSON berhasil diunduh!');
@@ -3699,29 +4055,58 @@
 
     function restoreBackupJSON(event) {
       const file = event.target.files[0];
-      if (!file) return;
+      if (!file || !currentFirebaseUser) return;
       const reader = new FileReader();
-      reader.onload = function (e) {
+      reader.onload = async function (e) {
+        isSyncingWrite = true;
+        updateSyncStatusBadge('syncing');
         try {
           const parsed = JSON.parse(e.target.result);
           if (!parsed.products || !parsed.settings || !Array.isArray(parsed.sales)) {
             throw new Error('Format file backup tidak valid.');
           }
-          db = parsed;
-          localStorage.setItem(DB_KEY, JSON.stringify(db));
-          refreshAllViews();
-          showToast('Database berhasil dipulihkan dari file backup!');
+          await clearCloudCollections();
+          const batch = writeBatch(firestore);
+          batch.set(colRefs.settings, parsed.settings);
+          (parsed.products || []).forEach(p => batch.set(doc(colRefs.products, p.id), p));
+          (parsed.purchases || []).forEach(bm => batch.set(doc(colRefs.purchases, bm.id), bm));
+          (parsed.sales || []).forEach(s => batch.set(doc(colRefs.sales, s.id), s));
+          (parsed.expenses || []).forEach(ex => batch.set(doc(colRefs.expenses, ex.id), ex));
+          (parsed.cashMovements || []).forEach(cm => batch.set(doc(colRefs.cashMovements, cm.id), cm));
+          (parsed.stockLogs || []).forEach(sl => batch.set(doc(colRefs.stockLogs, sl.id), sl));
+          await batch.commit();
+          showToast('Database Cloud berhasil dipulihkan & disinkronkan ke semua perangkat!');
         } catch (err) {
           showToast('Gagal memulihkan data: ' + err.message, 'error');
+        } finally {
+          isSyncingWrite = false;
+          updateSyncStatusBadge('online');
         }
       };
       reader.readAsText(file);
     }
 
+    async function clearCloudCollections() {
+      const cols = [
+        colRefs.products,
+        colRefs.purchases,
+        colRefs.sales,
+        colRefs.expenses,
+        colRefs.cashMovements,
+        colRefs.stockLogs
+      ];
+      for (const c of cols) {
+        const snap = await getDocs(c);
+        const batch = writeBatch(firestore);
+        snap.forEach(d => batch.delete(d.ref));
+        await batch.commit();
+      }
+    }
+
     function confirmResetDatabase() {
       openModal({
-        title: '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Reset Seluruh Database',
-        bodyHTML: '<p class="text-slate-600">Seluruh riwayat penjualan, pengeluaran, dan mutasi kas akan dikembalikan ke pengaturan awal. Pastikan Anda sudah mengunduh backup terlebih dahulu.</p>',
+        title: '<i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Reset Seluruh Database Cloud',
+        bodyHTML: '<p class="text-slate-600">Seluruh riwayat penjualan, pengeluaran, dan mutasi kas di database Cloud akan dikembalikan ke pengaturan awal untuk semua perangkat. Pastikan Anda sudah mengunduh backup terlebih dahulu.</p>',
         footerHTML: `
           <button onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-200 text-slate-800 font-bold text-xs">Batal</button>
           <button onclick="executeResetDatabase()" class="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs">Reset Sekarang</button>
@@ -3729,13 +4114,85 @@
       });
     }
 
-    function executeResetDatabase() {
+    async function executeResetDatabase() {
       closeModal();
-      db = createDefaultDatabase();
-      localStorage.setItem(DB_KEY, JSON.stringify(db));
-      refreshAllViews();
-      showToast('Database berhasil direset ke kondisi awal.', 'info');
+      if (!currentFirebaseUser) return;
+      isSyncingWrite = true;
+      updateSyncStatusBadge('syncing');
+      try {
+        await clearCloudCollections();
+        const def = createDefaultDatabase();
+        const batch = writeBatch(firestore);
+        batch.set(colRefs.settings, def.settings);
+        def.products.forEach(p => batch.set(doc(colRefs.products, p.id), p));
+        def.purchases.forEach(bm => batch.set(doc(colRefs.purchases, bm.id), bm));
+        def.cashMovements.forEach(cm => batch.set(doc(colRefs.cashMovements, cm.id), cm));
+        def.stockLogs.forEach(sl => batch.set(doc(colRefs.stockLogs, sl.id), sl));
+        await batch.commit();
+        showToast('Database Cloud berhasil direset ke kondisi awal.', 'info');
+      } catch (err) {
+        showToast('Gagal mereset database: ' + err.message, 'error');
+      } finally {
+        isSyncingWrite = false;
+        updateSyncStatusBadge('online');
+      }
     }
+
+    /* ============================================================================
+       EXPOSE GLOBAL HANDLERS UNTUK INLINE HTML ONCLICK / ONINPUT / ONCHANGE
+       ============================================================================ */
+    Object.assign(window, {
+      closeModal,
+      toggleQuickCalc,
+      qCalcAction,
+      qCalcInput,
+      mCalcAction,
+      mCalcInput,
+      navigateTo,
+      toggleSidebar,
+      logoutAdmin,
+      setDashChartPeriod,
+      calcBarangMasukPreview,
+      editBarangMasuk,
+      resetBarangMasukForm,
+      confirmDeleteBarangMasuk,
+      deleteBarangMasuk,
+      resetBmFilter,
+      renderBarangMasukTable,
+      addToPosCart,
+      setPosCartQty,
+      clearPosCart,
+      setPosPaymentMethod,
+      setPosQuickCash,
+      setPosExactCash,
+      updatePosCalculation,
+      submitPosTransaction,
+      triggerPrintReceipt,
+      downloadReceiptPDF,
+      setChgPaid,
+      calculateChangeHelper,
+      resetPhysicalDenom,
+      calcPhysicalDenomTotal,
+      runBusinessCalcs,
+      toggleExpCategoryHint,
+      editExpense,
+      resetExpenseForm,
+      confirmDeleteExpense,
+      deleteExpense,
+      renderHistoryTable,
+      viewHistoryDetail,
+      confirmDeleteHistoryRecord,
+      executeDeleteHistoryRecord,
+      setReportPreset,
+      renderReportView,
+      exportReportPDF,
+      exportReportExcel,
+      printFinancialReport,
+      downloadBackupJSON,
+      restoreBackupJSON,
+      confirmResetDatabase,
+      executeResetDatabase
+    });
 
     /* ============================================================================
        GLOBAL INITIALIZATION & REFRESH LOOP
@@ -3786,9 +4243,7 @@
     window.onload = function () {
       updateLiveClock();
       setInterval(updateLiveClock, 15000);
-      if (sessionStorage.getItem(SESSION_KEY) === 'authenticated') {
-        showAppShell();
-      }
+      initFirebaseAuthAndSync();
     };
   </script>
 </body>
